@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>计算器版坦克大战</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23000'/%3E%3Crect x='18' y='22' width='28' height='20' rx='3' fill='%2316a34a'/%3E%3Crect x='30' y='10' width='4' height='14' fill='%2316a34a'/%3E%3C/svg%3E">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  :root { --panel:#11151a; --line:#26303a; --key:#2a3138; --op:#f59e0b; --muted:#9ca3af; }
+  body {
+    min-height: 100vh; display: flex; justify-content: center;
+    background: radial-gradient(1200px 700px at 50% -10%, #1a222c 0%, #05070a 60%);
+    font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: #fff; padding: 12px;
+  }
+  .game { width: 100%; max-width: 500px; }
+
+  /* ===== HUD ===== */
+  .hud { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 9px; font-size: 13px; }
+  .hud .item { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 5px 10px; white-space: nowrap; color: var(--muted); }
+  .hud b { color: #fff; font-size: 14px; }
+  .hp { display: flex; gap: 2px; }
+  .hp i { width: 9px; height: 13px; border-radius: 2px; background: #334155; display:block; }
+  .hp i.on { background: #ef4444; }
+
+  /* ===== 大战场 ===== */
+  .stage { position: relative; width: 100%; aspect-ratio: 420 / 600; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 16px 40px rgba(0,0,0,.55); }
+  canvas { display: block; width: 100%; height: 100%; background: #0b0f14; }
+  .overlay {
+    position: absolute; inset: 0; background: rgba(5,7,10,.86);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 13px; text-align: center; padding: 24px;
+  }
+  .overlay.hidden { display: none; }
+  .overlay h2 { font-size: 25px; color: #f59e0b; }
+  .overlay p { color: #cbd5e1; font-size: 13.5px; line-height: 1.9; }
+  .overlay .big { font-size: 22px; color: #fff; font-weight: 800; }
+  .btn { padding: 13px 34px; border: none; border-radius: 999px; font-size: 17px;
+    background: linear-gradient(180deg,#fbbf24,#f59e0b); color: #1a1206; font-weight: 800; cursor: pointer;
+    box-shadow: 0 6px 18px rgba(245,158,11,.4); }
+  .btn:active { transform: translateY(1px); }
+
+  /* ===== 题目 ===== */
+  .question {
+    margin-top: 9px; background: #0b0f14; border: 1px solid var(--line);
+    border-radius: 13px; padding: 9px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .question .q { font-size: 23px; font-weight: 800; letter-spacing: 1px; }
+  .question .hint { font-size: 11.5px; color: var(--muted); text-align: right; line-height: 1.5; }
+  .feedback { min-height: 20px; margin-top: 5px; font-size: 13.5px; font-weight: 700; text-align: center; }
+  .feedback.ok { color: #4ade80; }
+  .feedback.bad { color: #ef4444; }
+  .feedback.tip { color: #fbbf24; }
+
+  /* ===== 紧凑计算器 ===== */
+  .calc { margin-top: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 15px; padding: 10px; }
+  .screen { background: #0b0f14; border-radius: 11px; padding: 6px 12px; margin-bottom: 8px; text-align: right;
+    min-height: 46px; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
+  .screen .expr { color: var(--muted); font-size: 12.5px; min-height: 16px; word-break: break-all; }
+  .screen .result { color: #fff; font-size: 23px; font-weight: 800; line-height: 1.12; word-break: break-all; }
+  .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .key { height: 42px; border: none; border-radius: 11px; background: var(--key); color: #fff;
+    font-size: 18px; font-weight: 700; cursor: pointer; transition: transform .05s, filter .15s; user-select: none; }
+  .key:active { transform: scale(.94); filter: brightness(1.25); }
+  .key.fn { background: #3b4650; font-size: 15px; }
+  .key.op { background: var(--op); color: #1f1300; font-size: 20px; }
+  .key.eq { background: #f97316; color: #fff; }
+  .key.zero { grid-column: span 2; }
+  .action-row { display: grid; grid-template-columns: 58px 1fr 58px; gap: 6px; margin-top: 8px; }
+  .steer-btn { height: 46px; border: none; border-radius: 11px; cursor: pointer; font-size: 18px;
+    background: #1f2937; color: #e2e8f0; font-weight: 700; touch-action: none; }
+  .steer-btn:active { filter: brightness(1.4); }
+  .btn-fire { height: 46px; border: none; border-radius: 11px; cursor: pointer; font-size: 17px; font-weight: 800; letter-spacing: 2px;
+    color: #fff; background: linear-gradient(180deg,#f87171,#dc2626); box-shadow: 0 5px 14px rgba(220,38,38,.35); }
+  .btn-fire:active { transform: translateY(1px) scale(.99); }
+  .btn-fire.locked { background: #4b5563; box-shadow: none; color: #cbd5e1; cursor: not-allowed; }
+  .foot-note { text-align: center; color: #6b7280; font-size: 11.5px; margin-top: 9px; line-height: 1.6; }
+
+  /* ===== 桌面：左大战场 + 右小计算器 ===== */
+  @media (min-width: 920px) {
+    body { padding: 18px; align-items: flex-start; }
+    .game { max-width: 1080px; display: grid; grid-template-columns: minmax(0,1fr) 320px; gap: 18px; align-items: start; }
+    .calc-col { position: sticky; top: 18px; }
+    .stage-col { --sh: min(82vh, 780px); display: flex; flex-direction: column; align-items: center; }
+    .stage { height: var(--sh); width: auto; }
+    .hud, .question, .feedback { width: 100%; max-width: calc(var(--sh) * 420 / 600); }
+    .foot-note { font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+  <div class="game">
+    <!-- 左：战场与题目 -->
+    <div class="stage-col">
+      <div class="hud">
+        <span class="item">分数 <b id="score">0</b></span>
+        <span class="item">第 <b id="level">1</b> 关 · <span id="prog">0/10</span></span>
+        <span class="hp" id="hp"></span>
+      </div>
+
+      <div class="stage">
+        <canvas id="cv" width="420" height="600"></canvas>
+        <div class="overlay" id="overlay">
+          <h2>计算器版坦克大战</h2>
+          <p>先用右侧<b style="color:#fbbf24">计算器</b>算出答案，<br>再点红色「开火」击毁敌坦；<br>答错会被敌方逼近。◀ ▶ 移动坦克。</p>
+          <button class="btn" id="startBtn">开始战斗</button>
+        </div>
+      </div>
+
+      <div class="question">
+        <div class="q" id="qText">点击开始</div>
+        <div class="hint">用计算器算出得数<br>再点开火</div>
+      </div>
+      <div class="feedback" id="feedback"></div>
+    </div>
+
+    <!-- 右：紧凑计算器 -->
+    <div class="calc-col">
+      <div class="calc">
+        <div class="screen">
+          <div class="expr" id="exprLine">&nbsp;</div>
+          <div class="result" id="resultLine">0</div>
+        </div>
+        <div class="keys" id="keys">
+          <button class="key fn" data-act="clear">C</button>
+          <button class="key fn" data-act="back">⌫</button>
+          <button class="key op" data-op="÷">÷</button>
+          <button class="key op" data-op="×">×</button>
+
+          <button class="key" data-num="7">7</button>
+          <button class="key" data-num="8">8</button>
+          <button class="key" data-num="9">9</button>
+          <button class="key op" data-op="−">−</button>
+
+          <button class="key" data-num="4">4</button>
+          <button class="key" data-num="5">5</button>
+          <button class="key" data-num="6">6</button>
+          <button class="key op" data-op="+">+</button>
+
+          <button class="key" data-num="1">1</button>
+          <button class="key" data-num="2">2</button>
+          <button class="key" data-num="3">3</button>
+          <button class="key eq" data-act="eq">=</button>
+
+          <button class="key zero" data-num="0">0</button>
+          <button class="key" data-num=".">.</button>
+          <button class="key fn" data-act="clear">AC</button>
+        </div>
+        <div class="action-row" id="actionRow">
+          <button class="steer-btn" data-act="moveL" aria-label="向左移动">◀</button>
+          <button class="btn-fire" id="fireBtn">开 火</button>
+          <button class="steer-btn" data-act="moveR" aria-label="向右移动">▶</button>
+        </div>
+      </div>
+      <div class="foot-note">电脑可用键盘：数字、+ − * / 输入，回车计算并开火，方向键移动。</div>
+    </div>
+  </div>
+
+<script>
+(function () {
+  'use strict';
+  const cv = document.getElementById('cv');
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+
+  const scoreEl = document.getElementById('score');
+  const levelEl = document.getElementById('level');
+  const progEl = document.getElementById('prog');
+  const hpEl = document.getElementById('hp');
+  const qText = document.getElementById('qText');
+  const feedback = document.getElementById('feedback');
+  const overlay = document.getElementById('overlay');
+  const startBtn = document.getElementById('startBtn');
+  const fireBtn = document.getElementById('fireBtn');
+  const keysEl = document.getElementById('keys');
+  const actionRow = document.getElementById('actionRow');
+  const exprLine = document.getElementById('exprLine');
+  const resultLine = document.getElementById('resultLine');
+
+  const KILLS_PER_LEVEL = 10;
+  let state = 'menu';
+  let score = 0, kills = 0, level = 1, playerHp = 10;
+  let levelKills = 0, bossSpawned = false, pendingLevelUp = false;
+  let player, enemies, bullets, particles;
+  let question, spawnTimer, lastTime;
+  let move = { left: false, right: false };
+
+  // 计算器状态
+  let expr = '', calcValue = null, justEvaled = false;
+
+  const PLAYER_W = 62, PLAYER_H = 50;
+  const rnd = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+  const fmt = n => String(Math.round(n * 1e6) / 1e6);
+
+  /* ============ 真实计算器：安全求值（先乘除后加减） ============ */
+  function evaluate(s) {
+    s = String(s).replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').replace(/\s/g, '');
+    if (!/^[0-9+\-*/.]+$/.test(s)) return NaN;
+    let i = 0;
+    function factor() {
+      let num = '';
+      while (i < s.length && /[0-9.]/.test(s[i])) num += s[i++];
+      if (num === '' || num === '.') throw new Error('bad');
+      return parseFloat(num);
+    }
+    function term() {
+      let v = factor();
+      while (s[i] === '*' || s[i] === '/') {
+        const op = s[i++], r = factor();
+        v = op === '*' ? v * r : v / r;
+      }
+      return v;
+    }
+    function exprP() {
+      let v = term();
+      while (s[i] === '+' || s[i] === '-') {
+        const op = s[i++], r = term();
+        v = op === '+' ? v + r : v - r;
+      }
+      return v;
+    }
+    let r;
+    try { r = exprP(); } catch (e) { return NaN; }
+    if (i !== s.length || !isFinite(r)) return NaN;
+    return Math.round(r * 1e6) / 1e6;
+  }
+  // 纯数字输入：孩子直接输入的答案（无需按 =）
+  function isPureNumber(s) { return /^-?\d+(\.\d+)?$/.test(s); }
+  // 结果已可见：按 = 算出结果，或直接输入了一个数字
+  function isReady() {
+    if (calcValue !== null && !isNaN(calcValue)) return true;
+    if (expr !== '' && isPureNumber(expr)) return true;
+    return false;
+  }
+  function renderCalc() {
+    exprLine.textContent = expr || '\u00a0';
+    if (calcValue !== null) resultLine.textContent = fmt(calcValue);
+    else if (expr === '') resultLine.textContent = '0';
+    else if (isPureNumber(expr)) resultLine.textContent = expr; // 直接输入的答案
+    else resultLine.textContent = '…';                          // 算式待按 =
+    const ready = isReady();
+    fireBtn.classList.toggle('locked', !ready);
+    fireBtn.setAttribute('aria-disabled', String(!ready));
+  }
+  function inputNum(d) {
+    if (justEvaled) { expr = ''; calcValue = null; justEvaled = false; }
+    if (expr.replace(/[^0-9.]/g, '').length >= 9) return;
+    if (d === '.' && expr.includes('.')) return;
+    expr += d; calcValue = null; renderCalc();
+  }
+  function inputOp(op) {
+    if (expr === '' && calcValue === null) return;
+    if (justEvaled && calcValue !== null) { expr = fmt(calcValue) + op; justEvaled = false; }
+    else if (expr === '') { expr = fmt(calcValue) + op; }
+    else {
+      const last = expr[expr.length - 1];
+      if ('+-×÷−'.includes(last)) expr = expr.slice(0, -1) + op;
+      else expr += op;
+    }
+    calcValue = null; renderCalc();
+  }
+  function equals() {
+    if (!expr) return;
+    const v = evaluate(expr);
+    if (isNaN(v)) { flash('算式还没写完，再检查一下', 'tip'); return; }
+    calcValue = v; justEvaled = true; renderCalc();
+  }
+  function clearCalc() { expr = ''; calcValue = null; justEvaled = false; renderCalc(); }
+  function backspace() {
+    if (justEvaled) { clearCalc(); return; }
+    expr = expr.slice(0, -1); calcValue = null; renderCalc();
+  }
+
+  function reset() {
+    score = 0; kills = 0; level = 1; playerHp = 10;
+    levelKills = 0; bossSpawned = false; pendingLevelUp = false;
+    player = { x: W / 2 - PLAYER_W / 2, y: H - 78, w: PLAYER_W, h: PLAYER_H };
+    enemies = []; bullets = []; particles = [];
+    spawnTimer = 0;
+    nextQuestion();
+    updateHud();
+  }
+
+  function updateHud() {
+    scoreEl.textContent = score;
+    levelEl.textContent = level;
+    progEl.textContent = levelKills + '/' + KILLS_PER_LEVEL;
+    hpEl.innerHTML = '';
+    for (let i = 0; i < 10; i++) {
+      const h = document.createElement('i');
+      if (i < playerHp) h.className = 'on';
+      hpEl.appendChild(h);
+    }
+  }
+
+  function flash(msg, cls) {
+    feedback.textContent = msg;
+    feedback.className = 'feedback ' + (cls || '');
+  }
+
+  // 出题：按关卡难度
+  function nextQuestion() {
+    let a, b, op, ans;
+    if (level === 1) {
+      if (Math.random() < 0.5) {
+        a = rnd(2, 10); b = rnd(1, a); op = '−'; ans = a - b;
+      } else {
+        a = rnd(1, 9); b = rnd(1, 9); op = '+'; ans = a + b;
+      }
+    } else if (level === 2) {
+      if (Math.random() < 0.5) {
+        a = rnd(2, 9); b = rnd(2, 9); op = '×'; ans = a * b;
+      } else {
+        a = rnd(5, 18); b = rnd(1, a); op = '−'; ans = a - b;
+      }
+    } else {
+      const r = Math.random();
+      if (r < 0.4) { a = rnd(2, 9); b = rnd(2, 9); op = '×'; ans = a * b; }
+      else if (r < 0.7) { b = rnd(2, 9); ans = rnd(2, 9); a = b * ans; op = '÷'; }
+      else { a = rnd(10, 20); b = rnd(1, 9); op = '+'; ans = a + b; }
+    }
+    question = { a, b, op, ans };
+    qText.textContent = a + ' ' + op + ' ' + b + ' = ?';
+    clearCalc();
+    feedback.textContent = '';
+    feedback.className = 'feedback';
+  }
+
+  function spawnEnemy() {
+    // 第 2 关起，每关在击杀 4 辆后登场一个 Boss（每关至多一个）
+    const boss = level >= 2 && !bossSpawned && levelKills >= 4;
+    if (boss) bossSpawned = true;
+    const w = boss ? 92 : 58;
+    const speedCap = boss ? 1.0 : 1.5;
+    const speed = Math.min(speedCap, (boss ? 0.34 : 0.55) + level * 0.12);
+    enemies.push({
+      x: rnd(10, W - w - 10), y: -56, w: w, h: boss ? 66 : 48,
+      hp: boss ? 3 : 1, boss: boss, speed: speed
+    });
+  }
+
+  // 击毁 10 辆 → 过关：进入下一关、满血、清空战场、难度随关卡提升
+  function levelUp() {
+    level += 1;
+    levelKills = 0;
+    bossSpawned = false;
+    playerHp = 10;
+    enemies.length = 0;
+    bullets.length = 0;
+    particles.length = 0;
+    spawnTimer = 40;
+    nextQuestion();
+    updateHud();
+    flash('进入第 ' + level + ' 关！血量已回满，敌人更快更强了', 'ok');
+  }
+
+  function fireBullet() {
+    bullets.push({ x: player.x + player.w / 2 - 3.5, y: player.y, w: 7, h: 16, vy: -9 });
+  }
+
+  function explode(x, y, big) {
+    const n = big ? 20 : 12;
+    for (let i = 0; i < n; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const sp = 1 + Math.random() * 3.2;
+      particles.push({ x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, life: 30, color: Math.random() < .5 ? '#f97316' : '#fde047' });
+    }
+  }
+
+  // 提交计算器结果 → 开火 / 受罚
+  function submit() {
+    if (state !== 'playing') return;
+    // 两种方式：① 直接输入的数字答案；② 按 = 算出的结果。算式未求值时拦截。
+    let v = null;
+    if (calcValue !== null && !isNaN(calcValue)) v = calcValue;
+    else if (expr !== '' && isPureNumber(expr)) v = parseFloat(expr);
+    if (v === null || isNaN(v)) {
+      flash('请直接输入答案，或按「=」算出结果后再开火', 'tip');
+      return;
+    }
+    if (Math.round(v) === question.ans) {
+      flash('答对！击毁敌坦', 'ok');
+      fireBullet();
+    } else {
+      flash('答错了，敌方逼近！', 'bad');
+      playerHp -= 1;
+      enemies.forEach(e => e.y -= 30);
+      if (playerHp <= 0) { updateHud(); return gameOver(); }
+      updateHud();
+    }
+    nextQuestion();
+  }
+
+  function gameOver() {
+    state = 'over';
+    overlay.classList.remove('hidden');
+    overlay.querySelector('h2').textContent = '战斗结束';
+    const old = overlay.querySelector('.big');
+    if (old) old.remove();
+    const p = document.createElement('p');
+    p.className = 'big';
+    p.textContent = '得分 ' + score + ' · 击毁 ' + kills;
+    overlay.insertBefore(p, startBtn);
+    startBtn.textContent = '再来一局';
+  }
+
+  function update(dt) {
+    if (state !== 'playing') return;
+
+    if (move.left) player.x -= 4.5;
+    if (move.right) player.x += 4.5;
+    player.x = Math.max(0, Math.min(W - player.w, player.x));
+
+    spawnTimer -= dt;
+    const interval = Math.max(55, 150 - level * 14);
+    const maxAlive = Math.min(7, 3 + level);
+    if (spawnTimer <= 0 && enemies.length < maxAlive) {
+      spawnEnemy();
+      spawnTimer = interval;
+    }
+
+    bullets.forEach(bl => bl.y += bl.vy);
+    bullets = bullets.filter(bl => bl.y > -20);
+
+    enemies.forEach(e => {
+      e.y += e.speed;
+      if (e.y > H - 68) {
+        e.y = -56; e.x = rnd(10, W - e.w - 10);
+        playerHp -= 1;
+        updateHud();
+        if (playerHp <= 0) gameOver();
+      }
+    });
+
+    bullets.forEach(bl => {
+      enemies.forEach(e => {
+        if (bl.x < e.x + e.w && bl.x + bl.w > e.x && bl.y < e.y + e.h && bl.y + bl.h > e.y) {
+          bl.dead = true;
+          e.hp -= 1;
+          if (e.hp <= 0) {
+            e.dead = true;
+            explode(e.x + e.w / 2, e.y + e.h / 2, e.boss);
+            kills++;
+            levelKills++;
+            score += e.boss ? 50 : 10;
+            if (levelKills >= KILLS_PER_LEVEL) pendingLevelUp = true;
+            updateHud();
+          } else {
+            explode(bl.x, bl.y, false);
+          }
+        }
+      });
+    });
+    bullets = bullets.filter(b => !b.dead);
+    enemies = enemies.filter(e => !e.dead);
+
+    particles.forEach(p => { p.x += p.vx; p.y += p.vy; p.life--; });
+    particles = particles.filter(p => p.life > 0);
+
+    // 本关打满 10 辆 → 过关（遍历结束后统一处理，避免边遍历边改数组）
+    if (pendingLevelUp) {
+      pendingLevelUp = false;
+      levelUp();
+    }
+  }
+
+  function drawTank(x, y, w, h, color, dark, flip) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x + 6, y + h * 0.3, w - 12, h * 0.5);
+    ctx.fillRect(x + w / 2 - 3, flip ? y + h * 0.7 : y, 6, h * 0.35);
+    ctx.fillStyle = dark;
+    ctx.beginPath();
+    ctx.arc(x + w / 2, y + h * 0.55, w * 0.13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#000';
+    ctx.fillRect(x, y + h - 6, 10, 6);
+    ctx.fillRect(x + w - 10, y + h - 6, 10, 6);
+  }
+
+  function render() {
+    ctx.clearRect(0, 0, W, H);
+    // 砖墙边缘
+    ctx.fillStyle = '#1a1206';
+    for (let x = 0; x < W; x += 36) {
+      ctx.fillRect(x, 0, 34, 14);
+      ctx.fillRect(x, H - 14, 34, 14);
+    }
+    // 敌方
+    enemies.forEach(e => {
+      if (e.boss) drawTank(e.x, e.y, e.w, e.h, '#7f1d1d', '#450a0a', true);
+      else drawTank(e.x, e.y, e.w, e.h, '#ef4444', '#7f1d1d', true);
+      if (e.boss) {
+        ctx.fillStyle = '#3f1d1d'; ctx.fillRect(e.x, e.y - 8, e.w, 5);
+        ctx.fillStyle = '#ef4444'; ctx.fillRect(e.x, e.y - 8, e.w * (e.hp / 3), 5);
+      }
+    });
+    // 子弹
+    ctx.fillStyle = '#fff';
+    bullets.forEach(bl => ctx.fillRect(bl.x, bl.y, bl.w, bl.h));
+    // 我方
+    if (state !== 'menu') drawTank(player.x, player.y, player.w, player.h, '#16a34a', '#14532d', false);
+    // 粒子
+    particles.forEach(p => {
+      ctx.globalAlpha = p.life / 30;
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x, p.y, 4, 4);
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  function loop(t) {
+    const dt = lastTime ? (t - lastTime) / 16.6 : 1;
+    lastTime = t;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  /* ============ 输入 ============ */
+  keysEl.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.num !== undefined) inputNum(b.dataset.num);
+    else if (b.dataset.op !== undefined) inputOp(b.dataset.op);
+    else if (b.dataset.act === 'eq') equals();
+    else if (b.dataset.act === 'clear') clearCalc();
+    else if (b.dataset.act === 'back') backspace();
+  });
+
+  actionRow.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b || b.id === 'fireBtn') return;
+    if (b.dataset.act === 'moveL') move.left = true;
+    if (b.dataset.act === 'moveR') move.right = true;
+  });
+  ['moveL', 'moveR'].forEach(act => {
+    const b = actionRow.querySelector('[data-act="' + act + '"]');
+    const stop = () => { move.left = false; move.right = false; };
+    b.addEventListener('pointerup', stop);
+    b.addEventListener('pointercancel', stop);
+    b.addEventListener('pointerleave', stop);
+  });
+  fireBtn.addEventListener('click', submit);
+
+  document.addEventListener('keydown', e => {
+    if (e.key >= '0' && e.key <= '9') inputNum(e.key);
+    else if (e.key === '.') inputNum('.');
+    else if (e.key === '+') inputOp('+');
+    else if (e.key === '-') inputOp('−');
+    else if (e.key === '*') inputOp('×');
+    else if (e.key === '/') { e.preventDefault(); inputOp('÷'); }
+    else if (e.key === 'Backspace') backspace();
+    else if (e.key === 'Enter') {
+      if (state !== 'playing') return;
+      // 已能看到结果（直接输入的数字或已按 =）→ 回车开火；否则先按 = 计算
+      if (isReady()) submit();
+      else equals();
+    } else if (e.key === 'ArrowLeft') move.left = true;
+    else if (e.key === 'ArrowRight') move.right = true;
+  });
+  document.addEventListener('keyup', e => {
+    if (e.key === 'ArrowLeft') move.left = false;
+    if (e.key === 'ArrowRight') move.right = false;
+  });
+
+  startBtn.addEventListener('click', () => {
+    const oldBig = overlay.querySelector('.big');
+    if (oldBig) oldBig.remove();
+    overlay.classList.add('hidden');
+    reset();
+    state = 'playing';
+  });
+
+  reset();
+  renderCalc();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
